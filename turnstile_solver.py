@@ -112,19 +112,25 @@ class TurnstileAPIServer:
 
     async def _initialize_browser(self) -> None:
         """Initialize the browser and create the page pool."""
-        playwright = await async_playwright().start()
-
-        for i in range(self.thread_count):
-            browser = await playwright.chromium.launch(
-                headless=self.headless,
-                args=self.browser_args
-            )
-            await self.browser_pool.put((i+1, browser))
-
-            if self.debug:
-                logger.success(f"Browser {i+1} initialized successfully")
-
-        logger.success(f"Browser pool initialized with {self.browser_pool.qsize()} browsers")
+        try:
+            logger.info("Starting Playwright...")
+            playwright = await async_playwright().start()
+            
+            for i in range(self.thread_count):
+                logger.info(f"Launching browser {i+1}...")
+                browser = await playwright.chromium.launch(
+                    headless=self.headless,
+                    args=self.browser_args
+                )
+                await self.browser_pool.put((i+1, browser))
+                
+                if self.debug:
+                    logger.success(f"Browser {i+1} initialized successfully")
+                    
+            logger.success(f"Browser pool initialized with {self.browser_pool.qsize()} browsers")
+        except Exception as e:
+            logger.error(f"Browser initialization error: {str(e)}")
+            raise
 
     async def _solve_turnstile(self, url: str, sitekey: str, action: str = None, cdata: str = None):
         """Solve the Turnstile challenge and capture cookies."""
