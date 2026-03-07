@@ -109,8 +109,13 @@ class TurnstileAPIServer:
     def _setup_routes(self) -> None:
         """Set up the application routes."""
         self.app.before_serving(self._startup)
+        # POST method for task-based system
         self.app.route('/turnstile', methods=['POST'])(self.create_task)
+        # GET method for direct solving (simple)
+        self.app.route('/turnstile', methods=['GET'])(self.direct_solve_turnstile)
+        # GET method for task result
         self.app.route('/turnstile/<task_id>', methods=['GET'])(self.get_task_result)
+        # Homepage
         self.app.route('/')(self.index)
 
     async def _startup(self) -> None:
@@ -144,6 +149,47 @@ class TurnstileAPIServer:
             logger.error(f"Browser initialization error: {str(e)}")
             raise
 
+    async def direct_solve_turnstile(self):
+        """Directly solve Turnstile using GET parameters (simple version)."""
+        url = request.args.get('url')
+        sitekey = request.args.get('sitekey')
+        action = request.args.get('action')
+        cdata = request.args.get('cdata')
+
+        if not url or not sitekey:
+            return jsonify({
+                "status": "error",
+                "error": "Both 'url' and 'sitekey' are required"
+            }), 400
+
+        logger.info(f"Direct solve request for {url} with sitekey {sitekey}")
+
+        try:
+            result = await self._solve_turnstile(url=url, sitekey=sitekey, action=action, cdata=cdata)
+
+            if result["value"] == "CAPTCHA_FAIL":
+                return jsonify({
+                    "status": "error",
+                    "error": "Failed to solve Turnstile",
+                    "elapsed_time": result["elapsed_time"]
+                }), 422
+
+            logger.success(f"Direct solve successful in {result['elapsed_time']} seconds")
+            
+            return jsonify({
+                "status": "success",
+                "token": result["value"],
+                "elapsed_time": result["elapsed_time"],
+                "cookies": {cookie['name']: cookie['value'] for cookie in result.get('cookies', [])}
+            })
+
+        except Exception as e:
+            logger.error(f"Direct solve error: {str(e)}")
+            return jsonify({
+                "status": "error",
+                "error": str(e)
+            }), 500
+
     async def create_task(self):
         """Create a new Turnstile solving task."""
         try:
@@ -169,6 +215,8 @@ class TurnstileAPIServer:
                 "created_at": time.time()
             }
 
+            logger.info(f"Task {task_id} created for {url}")
+
             # Start solving in background
             asyncio.create_task(self._process_task(task_id, url, sitekey, action, cdata))
 
@@ -189,7 +237,7 @@ class TurnstileAPIServer:
 
         task = self.tasks[task_id]
         
-        if task["status"] == "pending":
+        if task["status"] == "pending" or task["status"] == "processing":
             return jsonify({
                 "task_id": task_id,
                 "status": "processing"
@@ -197,8 +245,8 @@ class TurnstileAPIServer:
         
         elif task["status"] == "completed":
             result = task["result"]
-            # Clean up old task
-            del self.tasks[task_id]
+            # Clean up old task (optional)
+            # del self.tasks[task_id]
             
             if result["value"] == "CAPTCHA_FAIL":
                 return jsonify({
@@ -220,7 +268,7 @@ class TurnstileAPIServer:
         
         elif task["status"] == "failed":
             result = task["result"]
-            del self.tasks[task_id]
+            # del self.tasks[task_id]
             return jsonify({
                 "task_id": task_id,
                 "status": "error",
@@ -231,6 +279,7 @@ class TurnstileAPIServer:
     async def _process_task(self, task_id: str, url: str, sitekey: str, action: str = None, cdata: str = None):
         """Process a Turnstile solving task in background."""
         try:
+            self.tasks[task_id]["status"] = "processing"
             result = await self._solve_turnstile(url=url, sitekey=sitekey, action=action, cdata=cdata)
             
             if result["value"] == "CAPTCHA_FAIL":
@@ -239,9 +288,11 @@ class TurnstileAPIServer:
                     "error": "Failed to solve Turnstile",
                     "elapsed_time": result["elapsed_time"]
                 }
+                logger.warning(f"Task {task_id} failed after {result['elapsed_time']} seconds")
             else:
                 self.tasks[task_id]["status"] = "completed"
                 self.tasks[task_id]["result"] = result
+                logger.success(f"Task {task_id} completed in {result['elapsed_time']} seconds")
                 
         except Exception as e:
             logger.error(f"Task {task_id} failed: {str(e)}")
@@ -419,69 +470,61 @@ class TurnstileAPIServer:
             <head>
                 <meta charset="UTF-8">
                 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-                <title>Turnstile Solver API - Task Based</title>
+                <title>Turnstile Solver API - Dual Mode</title>
                 <script src="https://cdn.tailwindcss.com"></script>
             </head>
             <body class="bg-gray-900 text-gray-200 min-h-screen">
                 <div class="container mx-auto px-4 py-8">
-                    <div class="bg-gray-800 p-8 rounded-lg shadow-md max-w-4xl mx-auto border border-blue-500">
-                        <h1 class="text-3xl font-bold mb-6 text-center text-blue-500"> Turnstile Solver API - Task Based</h1>
+                    <div class="bg-gray-800 p-8 rounded-lg shadow-md max-w-4xl mx-auto border border-green-500">
+                        <h1 class="text-3xl font-bold mb-6 text-center text-green-500">🔄 Turnstile Solver API - Dual Mode</h1>
                         
-                        <div class="bg-blue-900 border-l-4 border-blue-600 p-4 mb-6">
-                            <p class="text-blue-200"> Task-based API - Submit jobs and get results asynchronously</p>
+                        <div class="bg-green-900 border-l-4 border-green-600 p-4 mb-6">
+                            <p class="text-green-200">✅ Supports BOTH Simple GET and Task-based POST methods!</p>
                         </div>
 
-                        <h2 class="text-xl font-bold mb-4 text-blue-400">Submit a Task (POST)</h2>
+                        <h2 class="text-xl font-bold mb-4 text-green-400">Option 1: Simple Mode (GET)</h2>
                         <div class="bg-gray-700 p-4 rounded-lg mb-6">
-                            <p class="font-semibold mb-2 text-blue-400">Endpoint:</p>
-                            <code class="text-sm break-all text-blue-300">POST /turnstile</code>
+                            <p class="font-semibold mb-2 text-green-400">Endpoint:</p>
+                            <code class="text-sm break-all text-green-300">GET /turnstile?url=URL&sitekey=SITEKEY</code>
                             
-                            <p class="font-semibold mb-2 mt-4 text-blue-400">Request Body (JSON):</p>
+                            <p class="font-semibold mb-2 mt-4 text-green-400">Example:</p>
+                            <code class="text-sm break-all text-green-300">/turnstile?url=https://example.com&sitekey=0x4AAAAAAAJpP4jRzOq7qLZx</code>
+                            
+                            <p class="font-semibold mb-2 mt-4 text-green-400">Response:</p>
                             <pre class="text-xs bg-gray-900 p-3 rounded text-green-300">{
+  "status": "success",
+  "token": "0x4AAAAAAA...",
+  "elapsed_time": 5.23,
+  "cookies": {}
+}</pre>
+                        </div>
+
+                        <h2 class="text-xl font-bold mb-4 text-green-400">Option 2: Task-Based Mode (POST) - More Reliable</h2>
+                        <div class="bg-gray-700 p-4 rounded-lg mb-6">
+                            <p class="font-semibold mb-2 text-green-400">Submit Task:</p>
+                            <code class="text-sm break-all text-green-300">POST /turnstile</code>
+                            <pre class="text-xs bg-gray-900 p-3 rounded text-green-300 mt-2">{
   "url": "https://example.com",
-  "sitekey": "0x4AAAAAAA...",
-  "action": "optional_action",
-  "cdata": "optional_cdata"
+  "sitekey": "0x4AAAAAAA..."
 }</pre>
                             
-                            <p class="font-semibold mb-2 mt-4 text-blue-400">Response (Accepted):</p>
+                            <p class="font-semibold mb-2 mt-4 text-green-400">Response:</p>
                             <pre class="text-xs bg-gray-900 p-3 rounded text-green-300">{
   "task_id": "061579ea-7974-4475-a29d-950d036ca912",
   "status": "accepted"
 }</pre>
+                            
+                            <p class="font-semibold mb-2 mt-4 text-green-400">Get Result:</p>
+                            <code class="text-sm break-all text-green-300">GET /turnstile/{task_id}</code>
                         </div>
 
-                        <h2 class="text-xl font-bold mb-4 text-blue-400">Get Task Result (GET)</h2>
-                        <div class="bg-gray-700 p-4 rounded-lg mb-6">
-                            <p class="font-semibold mb-2 text-blue-400">Endpoint:</p>
-                            <code class="text-sm break-all text-blue-300">GET /turnstile/{task_id}</code>
-                            
-                            <p class="font-semibold mb-2 mt-4 text-blue-400">Response (Processing):</p>
-                            <pre class="text-xs bg-gray-900 p-3 rounded text-yellow-300">{
-  "task_id": "061579ea-7974-4475-a29d-950d036ca912",
-  "status": "processing"
-}</pre>
-                            
-                            <p class="font-semibold mb-2 mt-4 text-blue-400">Response (Completed):</p>
-                            <pre class="text-xs bg-gray-900 p-3 rounded text-green-300">{
-  "task_id": "061579ea-7974-4475-a29d-950d036ca912",
-  "status": "completed",
-  "result": {
-    "token": "0x4AAAAAAA...",
-    "elapsed_time": 5.23,
-    "cookies": {}
-  }
-}</pre>
-                        </div>
-
-                        <div class="bg-gray-900 border-l-4 border-blue-600 p-4">
-                            <p class="text-gray-300 font-semibold">How to use:</p>
-                            <ol class="list-decimal pl-6 mt-2 text-gray-400 text-sm">
-                                <li class="mb-2">POST to /turnstile with URL and sitekey → get task_id</li>
-                                <li class="mb-2">Poll /turnstile/{task_id} every 2-3 seconds</li>
-                                <li class="mb-2">When status is "completed", get your token</li>
-                                <li>Tasks are automatically cleaned up after retrieval</li>
-                            </ol>
+                        <div class="bg-gray-900 border-l-4 border-green-600 p-4">
+                            <p class="text-gray-300 font-semibold">Tips:</p>
+                            <ul class="list-disc pl-6 mt-2 text-gray-400 text-sm">
+                                <li class="mb-2">Use <span class="text-green-400">GET</span> for quick, simple tests</li>
+                                <li class="mb-2">Use <span class="text-green-400">POST + task_id</span> for production (no timeouts)</li>
+                                <li>Both methods use the same powerful solving engine</li>
+                            </ul>
                         </div>
                     </div>
                 </div>
@@ -492,10 +535,10 @@ class TurnstileAPIServer:
 
 def parse_args():
     """Parse command-line arguments."""
-    parser = argparse.ArgumentParser(description="Turnstile API Server - Task Based")
+    parser = argparse.ArgumentParser(description="Turnstile API Server - Dual Mode")
     
     parser.add_argument('--headless', type=bool, default=True, help='Run browser in headless mode')
-    parser.add_argument('--useragent', type=str, default="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36", help='Custom User-Agent')
+    parser.add_argument('--useragent', type=str, default="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36", help='Custom User-Agent')
     parser.add_argument('--debug', type=bool, default=False, help='Enable debug mode')
     parser.add_argument('--browser_type', type=str, default='chromium', help='Browser type')
     parser.add_argument('--thread', type=int, default=2, help='Number of browser threads')
