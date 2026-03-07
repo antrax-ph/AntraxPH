@@ -110,21 +110,21 @@ class TurnstileAPIServer:
             logger.error(f"Failed to initialize browser: {str(e)}")
             raise
 
-async def _initialize_browser(self) -> None:
-    """Initialize the browser and create the page pool."""
-    playwright = await async_playwright().start()
+    async def _initialize_browser(self) -> None:
+        """Initialize the browser and create the page pool."""
+        playwright = await async_playwright().start()
 
-    for i in range(self.thread_count):
-        browser = await playwright.chromium.launch(
-            headless=self.headless,
-            args=self.browser_args
-        )
-        await self.browser_pool.put((i+1, browser))
+        for i in range(self.thread_count):
+            browser = await playwright.chromium.launch(
+                headless=self.headless,
+                args=self.browser_args
+            )
+            await self.browser_pool.put((i+1, browser))
 
-        if self.debug:
-            logger.success(f"Browser {i+1} initialized successfully")
+            if self.debug:
+                logger.success(f"Browser {i+1} initialized successfully")
 
-    logger.success(f"Browser pool initialized with {self.browser_pool.qsize()} browsers")
+        logger.success(f"Browser pool initialized with {self.browser_pool.qsize()} browsers")
 
     async def _solve_turnstile(self, url: str, sitekey: str, action: str = None, cdata: str = None):
         """Solve the Turnstile challenge and capture cookies."""
@@ -212,7 +212,9 @@ async def _initialize_browser(self) -> None:
                             "cookies": cookies
                         }
                         break
-                except:
+                except Exception as e:
+                    if self.debug:
+                        logger.debug(f"Browser {index}: Attempt {_} - Exception: {str(e)}")
                     pass
 
             if result["value"] == "CAPTCHA_FAIL":
@@ -368,7 +370,7 @@ def parse_args():
     parser.add_argument('--headless', type=bool, default=False, help='Run the browser in headless mode, without opening a graphical interface. This option requires the --useragent argument to be set (default: False)')
     parser.add_argument('--useragent', type=str, default=None, help='Specify a custom User-Agent string for the browser. If not provided, the default User-Agent is used')
     parser.add_argument('--debug', type=bool, default=False, help='Enable or disable debug mode for additional logging and troubleshooting information (default: False)')
-    parser.add_argument('--browser_type', type=str, default='chromium', help='Specify the browser type for the solver. Supported options: chromium, chrome, msedge, camoufox (default: chromium)')
+    parser.add_argument('--browser_type', type=str, default='chromium', help='Specify the browser type for the solver. Supported options: chromium (default: chromium)')
     parser.add_argument('--thread', type=int, default=random.randint(5, 10), help='Set the number of browser threads to use for multi-threaded mode. Now defaults to a random number between 10 and 20.')
     parser.add_argument('--proxy', type=bool, default=False, help='Enable proxy support for the solver (Default: False)')
     parser.add_argument('--host', type=str, default='127.0.0.1', help='Specify the IP address where the API solver runs. (Default: 127.0.0.1)')
