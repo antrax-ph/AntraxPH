@@ -110,7 +110,7 @@ class TurnstileAPIServer:
             logger.error(f"Failed to initialize browser: {str(e)}")
             raise
 
-    async def _initialize_browser(self) -> None:
+async def _initialize_browser(self) -> None:
     """Initialize the browser and create the page pool."""
     playwright = await async_playwright().start()
 
@@ -383,14 +383,13 @@ def create_app(headless: bool, useragent: str, debug: bool, browser_type: str, t
 
 if __name__ == '__main__':
     args = parse_args()
-browser_types = [
-    'chromium',
-]
+    browser_types = [
+        'chromium',
     ]
-if args.browser_type not in browser_types:
-    logger.error(f"Unknown browser type: {COLORS.get('RED')}{args.browser_type}{COLORS.get('RESET')} Available browser types: {browser_types}")
-elif args.headless is True and args.useragent is None:
-    logger.error(f"You must specify a {COLORS.get('YELLOW')}User-Agent{COLORS.get('RESET')} for Turnstile Solver")
-else:
-    app = create_app(headless=args.headless, debug=args.debug, useragent=args.useragent, browser_type=args.browser_type, thread=args.thread, proxy_support=args.proxy)
-    app.run(host=args.host, port=int(args.port))
+    if args.browser_type not in browser_types:
+        logger.error(f"Unknown browser type: {COLORS.get('RED')}{args.browser_type}{COLORS.get('RESET')} Available browser types: {browser_types}")
+    elif args.headless is True and args.useragent is None:
+        logger.error(f"You must specify a {COLORS.get('YELLOW')}User-Agent{COLORS.get('RESET')} for Turnstile Solver")
+    else:
+        app = create_app(headless=args.headless, debug=args.debug, useragent=args.useragent, browser_type=args.browser_type, thread=args.thread, proxy_support=args.proxy)
+        app.run(host=args.host, port=int(args.port))
