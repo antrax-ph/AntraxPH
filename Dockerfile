@@ -1,16 +1,35 @@
-# Tamang Playwright image na may Python 3.11
 FROM mcr.microsoft.com/playwright/python:v1.40.0-focal
 
 WORKDIR /app
 
-# I-install ang Python packages
+# Install system dependencies
+RUN apt-get update && apt-get install -y \
+    gcc \
+    g++ \
+    && rm -rf /var/lib/apt/lists/*
+
+# Copy requirements first for better caching
 COPY requirements.txt .
 RUN pip install --no-cache-dir --upgrade pip && \
     pip install --no-cache-dir -r requirements.txt
 
-# I-install ang browsers
+# Install browsers
 RUN playwright install chromium
+RUN playwright install firefox
+RUN playwright install webkit
 
-COPY . .
+# Copy all Python files
+COPY *.py ./
 
-CMD hypercorn --bind 0.0.0.0:10000 'turnstile_solver:create_app(headless=True, useragent="Mozilla/5.0", debug=False, browser_type="chromium", thread=1, proxy_support=False)'
+# Create directory for database
+RUN mkdir -p /app/data
+
+# Expose port
+EXPOSE 5072
+
+# Set environment variables
+ENV PYTHONUNBUFFERED=1
+ENV DB_PATH=/app/data/results.db
+
+# Run the application (using api_solver_fix.py)
+CMD python api_solver_fix.py --host 0.0.0.0 --port 5072 --thread 2 --debug
