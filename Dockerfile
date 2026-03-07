@@ -1,7 +1,7 @@
 FROM mcr.microsoft.com/playwright/python:v1.40.0-focal
 
-# Upgrade to Python 3.11
-RUN apt-get update && apt-get install -y software-properties-common && \
+# Install Python 3.11
+RUN apt-get update && apt-get install -y software-properties-common curl && \
     add-apt-repository ppa:deadsnakes/ppa -y && \
     apt-get update && apt-get install -y python3.11 python3.11-distutils && \
     update-alternatives --install /usr/bin/python3 python3 /usr/bin/python3.11 1 && \
