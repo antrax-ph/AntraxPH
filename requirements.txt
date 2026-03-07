@@ -1,4 +1,4 @@
-quart==0.19.4
-playwright==1.40.0
-hypercorn==0.16.0
-greenlet==3.0.3
+quart
+playwright
+hypercorn
+greenlet
