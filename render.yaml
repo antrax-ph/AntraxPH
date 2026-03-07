@@ -1,14 +1,18 @@
 services:
   - type: web
-    name: turnstile-solver
-    runtime: python
+    name: turnstile-solver-d3vin
+    runtime: docker
+    repo: https://github.com/yourusername/your-repo-name
+    branch: main
     plan: free
-    buildCommand: |
-      pip install --upgrade pip
-      pip install -r requirements.txt
-      playwright install chromium
-      playwright install-deps
-    startCommand: hypercorn --bind 0.0.0.0:10000 --workers 1 'turnstile_solver:create_app(headless=True, useragent=None, debug=False, browser_type="chromium", thread=2, proxy_support=False)'
+    region: oregon
+    dockerfilePath: ./Dockerfile
     envVars:
       - key: PYTHON_VERSION
-        value: 3.11.7
+        value: 3.11.0
+      - key: DB_PATH
+        value: /app/data/results.db
+    disk:
+      name: sqlite-data
+      mountPath: /app/data
+      sizeGB: 1
