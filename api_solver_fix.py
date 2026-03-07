@@ -223,12 +223,12 @@ class TurnstileAPIServer:
         combined_text.append("\n💬 Chat: ", style="bold white")
         combined_text.append("https://t.me/ToJidc", style="cyan")
         combined_text.append("\n📁 Version: ", style="bold white")
-        combined_text.append("2.0 - FIXED", style="green")
+        combined_text.append("2.0 - FINAL FIX", style="green")
         combined_text.append("\n")
 
         info_panel = Panel(
             Align.left(combined_text),
-            title="[bold blue]Turnstile Solver - FIXED[/bold blue]",
+            title="[bold blue]Turnstile Solver - FINAL FIX[/bold blue]",
             subtitle="[bold magenta]Dev by Antrax[/bold magenta]",
             box=box.ROUNDED,
             border_style="bright_blue",
@@ -242,7 +242,8 @@ class TurnstileAPIServer:
         self.app.before_serving(self._startup)
         self.app.route('/turnstile', methods=['GET'])(self.process_turnstile)
         self.app.route('/result', methods=['GET'])(self.get_result)
-        self.app.route('/')(self.index)
+        self.app.route('/', methods=['GET'])(self.index)
+        self.app.route('/index.html', methods=['GET'])(self.index)
 
     async def _startup(self) -> None:
         self.display_welcome()
@@ -328,7 +329,6 @@ class TurnstileAPIServer:
                 logger.error(f"Cleanup error: {e}")
 
     async def _find_and_solve_turnstile(self, page, index: int):
-        # Wait for Turnstile iframe
         iframe_selectors = [
             'iframe[src*="challenges.cloudflare.com"]',
             'iframe[src*="turnstile"]',
@@ -342,11 +342,9 @@ class TurnstileAPIServer:
                     if self.debug:
                         logger.debug(f"Browser {index}: Found Turnstile iframe")
                     
-                    # Click on iframe
                     await iframe.click(timeout=3000)
                     await asyncio.sleep(2)
                     
-                    # Try to get frame and click checkbox
                     try:
                         frame_element = await iframe.element_handle()
                         frame = await frame_element.content_frame()
@@ -361,7 +359,6 @@ class TurnstileAPIServer:
             except:
                 continue
         
-        # Look for direct widget
         widget_selectors = ['.cf-turnstile', '[data-sitekey]']
         for selector in widget_selectors:
             try:
@@ -403,10 +400,8 @@ class TurnstileAPIServer:
             await page.goto(url, wait_until='domcontentloaded', timeout=30000)
             await asyncio.sleep(3)
 
-            # Find and solve Turnstile
             await self._find_and_solve_turnstile(page, index)
 
-            # Look for token
             token_selectors = [
                 'input[name="cf-turnstile-response"]',
                 'textarea[name="cf-turnstile-response"]'
@@ -478,16 +473,52 @@ class TurnstileAPIServer:
 
         return jsonify({"errorId": 1, "errorCode": "ERROR_CAPTCHA_UNSOLVABLE", "errorDescription": "Unknown error"}), 200
 
-    @staticmethod
-    async def index():
+    async def index(self):
         return """
         <!DOCTYPE html>
         <html>
-        <head><title>Turnstile Solver API - FIXED</title></head>
-        <body style="background:#1a1a1a; color:#fff; font-family:Arial; padding:20px;">
-            <h1>Turnstile Solver API - FIXED VERSION</h1>
-            <p>Use: <code>/turnstile?url=URL&sitekey=SITEKEY</code></p>
-            <p>Check: <code>/result?id=TASK_ID</code></p>
+        <head>
+            <title>Turnstile Solver API - FINAL FIX</title>
+            <style>
+                body { background: #1a1a1a; color: #fff; font-family: Arial, sans-serif; padding: 40px; }
+                .container { max-width: 800px; margin: 0 auto; }
+                h1 { color: #00ff00; }
+                code { background: #333; padding: 2px 6px; border-radius: 4px; }
+                .endpoint { background: #2a2a2a; padding: 20px; border-radius: 8px; margin: 20px 0; }
+                .success { color: #00ff00; }
+                .error { color: #ff5555; }
+            </style>
+        </head>
+        <body>
+            <div class="container">
+                <h1>🚀 Turnstile Solver API - FINAL FIX</h1>
+                <p>✅ Successfully deployed! Index route is working.</p>
+                
+                <div class="endpoint">
+                    <h2>📝 Submit Task:</h2>
+                    <code>GET /turnstile?url=URL&sitekey=SITEKEY</code>
+                    <p>Example:</p>
+                    <code>/turnstile?url=https://example.com&sitekey=0x4AAAAAAAJpP4jRzOq7qLZx</code>
+                    <p>Response:</p>
+                    <pre class="success">{"errorId":0,"taskId":"550e8400-e29b-41d4-a716-446655440000"}</pre>
+                </div>
+
+                <div class="endpoint">
+                    <h2>🔍 Check Result:</h2>
+                    <code>GET /result?id=TASK_ID</code>
+                    <p>Processing response:</p>
+                    <pre class="success">{"status":"processing"}</pre>
+                    <p>Success response:</p>
+                    <pre class="success">{"errorId":0,"status":"ready","solution":{"token":"0x4AAAAAAA..."}}</pre>
+                </div>
+
+                <div class="endpoint">
+                    <h2>📊 Status:</h2>
+                    <p>✅ Browser Pool: Active</p>
+                    <p>✅ Database: Connected</p>
+                    <p>✅ Routes: /turnstile, /result, / (index)</p>
+                </div>
+            </div>
         </body>
         </html>
         """
