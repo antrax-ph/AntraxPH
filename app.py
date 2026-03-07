@@ -10,15 +10,29 @@ import sqlite3
 from datetime import datetime
 from quart import Quart, request, jsonify
 from playwright.async_api import async_playwright
-from camoufox.async_api import AsyncCamoufox
-import aiosqlite
-from fake_useragent import UserAgent
+
+# Optional imports - magti-try lang, hindi mag-e-error kung wala
+try:
+    from camoufox.async_api import AsyncCamoufox
+    CAMOFOX_AVAILABLE = True
+    logging.info("✅ Camoufox loaded successfully")
+except ImportError:
+    CAMOFOX_AVAILABLE = False
+    logging.warning("⚠️ Camoufox not available, using regular browsers")
+
+try:
+    from fake_useragent import UserAgent
+    UA_GENERATOR = UserAgent()
+    FAKE_UA_AVAILABLE = True
+except:
+    FAKE_UA_AVAILABLE = False
+    logging.warning("⚠️ Fake-UserAgent not available")
 
 # ==================== CONFIGURATION ====================
 DB_PATH = "results.db"
 BROWSER_COUNT = 2  # Adjust based on Render free tier (512MB RAM)
-USE_CAMOFOX = True  # Set to True for better fingerprinting
 HEADLESS = True
+USE_CAMOFOX = CAMOFOX_AVAILABLE  # Auto-detect kung available
 
 # ==================== LOGGING SETUP ====================
 logging.basicConfig(
@@ -28,127 +42,154 @@ logging.basicConfig(
 logger = logging.getLogger("turnstile")
 
 # ==================== DATABASE SETUP ====================
-async def init_db():
-    """Initialize SQLite database with aiosqlite for async operations"""
+def init_db():
+    """Initialize SQLite database"""
     try:
-        async with aiosqlite.connect(DB_PATH) as db:
-            await db.execute('''
-                CREATE TABLE IF NOT EXISTS results (
-                    task_id TEXT PRIMARY KEY,
-                    data TEXT NOT NULL,
-                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-                )
-            ''')
-            await db.execute('''
-                CREATE TABLE IF NOT EXISTS stats (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    total_tasks INTEGER DEFAULT 0,
-                    successful_tasks INTEGER DEFAULT 0,
-                    failed_tasks INTEGER DEFAULT 0,
-                    avg_time REAL DEFAULT 0,
-                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-                )
-            ''')
-            # Initialize stats if empty
-            await db.execute('''
-                INSERT OR IGNORE INTO stats (id, total_tasks, successful_tasks, failed_tasks, avg_time)
-                VALUES (1, 0, 0, 0, 0)
-            ''')
-            await db.commit()
-        logger.info("Database initialized with aiosqlite")
-    except Exception as e:
-        logger.error(f"Database initialization error: {e}")
-        raise
-
-async def save_result(task_id, data):
-    """Save result to database asynchronously"""
-    try:
-        async with aiosqlite.connect(DB_PATH) as db:
-            await db.execute(
-                "REPLACE INTO results (task_id, data) VALUES (?, ?)",
-                (task_id, json.dumps(data))
+        conn = sqlite3.connect(DB_PATH)
+        c = conn.cursor()
+        c.execute('''
+            CREATE TABLE IF NOT EXISTS results (
+                task_id TEXT PRIMARY KEY,
+                data TEXT NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )
-            await db.commit()
+        ''')
+        c.execute('''
+            CREATE TABLE IF NOT EXISTS stats (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                total_tasks INTEGER DEFAULT 0,
+                successful_tasks INTEGER DEFAULT 0,
+                failed_tasks INTEGER DEFAULT 0,
+                avg_time REAL DEFAULT 0,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        ''')
+        # Initialize stats if empty
+        c.execute('''
+            INSERT OR IGNORE INTO stats (id, total_tasks, successful_tasks, failed_tasks, avg_time)
+            VALUES (1, 0, 0, 0, 0)
+        ''')
+        conn.commit()
+        conn.close()
+        logger.info("✅ Database initialized")
+        return True
     except Exception as e:
-        logger.error(f"Error saving result: {e}")
+        logger.error(f"❌ Database initialization error: {e}")
+        return False
 
-async def load_result(task_id):
-    """Load result from database asynchronously"""
+def save_result(task_id, data):
+    """Save result to database"""
     try:
-        async with aiosqlite.connect(DB_PATH) as db:
-            async with db.execute("SELECT data FROM results WHERE task_id = ?", (task_id,)) as cursor:
-                row = await cursor.fetchone()
-                if row:
-                    return json.loads(row[0])
+        conn = sqlite3.connect(DB_PATH)
+        c = conn.cursor()
+        c.execute(
+            "REPLACE INTO results (task_id, data) VALUES (?, ?)",
+            (task_id, json.dumps(data))
+        )
+        conn.commit()
+        conn.close()
+    except Exception as e:
+        logger.error(f"❌ Error saving result: {e}")
+
+def load_result(task_id):
+    """Load result from database"""
+    try:
+        conn = sqlite3.connect(DB_PATH)
+        c = conn.cursor()
+        c.execute("SELECT data FROM results WHERE task_id = ?", (task_id,))
+        row = c.fetchone()
+        conn.close()
+        if row:
+            return json.loads(row[0])
         return None
     except Exception as e:
-        logger.error(f"Error loading result: {e}")
+        logger.error(f"❌ Error loading result: {e}")
         return None
 
-async def update_stats(success, elapsed_time):
+def update_stats(success, elapsed_time):
     """Update statistics"""
     try:
-        async with aiosqlite.connect(DB_PATH) as db:
-            # Get current stats
-            async with db.execute("SELECT total_tasks, successful_tasks, failed_tasks, avg_time FROM stats WHERE id = 1") as cursor:
-                row = await cursor.fetchone()
-                if row:
-                    total, successful, failed, avg = row
-                    
-                    total += 1
-                    if success:
-                        successful += 1
-                    else:
-                        failed += 1
-                    
-                    # Update average time
-                    if successful > 0:
-                        avg = ((avg * (successful - 1)) + elapsed_time) / successful if successful > 1 else elapsed_time
-                    
-                    await db.execute('''
-                        UPDATE stats 
-                        SET total_tasks = ?, successful_tasks = ?, failed_tasks = ?, avg_time = ?, updated_at = CURRENT_TIMESTAMP
-                        WHERE id = 1
-                    ''', (total, successful, failed, avg))
-                    await db.commit()
+        conn = sqlite3.connect(DB_PATH)
+        c = conn.cursor()
+        c.execute("SELECT total_tasks, successful_tasks, failed_tasks, avg_time FROM stats WHERE id = 1")
+        row = c.fetchone()
+        if row:
+            total, successful, failed, avg = row
+            
+            total += 1
+            if success:
+                successful += 1
+            else:
+                failed += 1
+            
+            # Update average time
+            if successful > 0:
+                avg = ((avg * (successful - 1)) + elapsed_time) / successful if successful > 1 else elapsed_time
+            
+            c.execute('''
+                UPDATE stats 
+                SET total_tasks = ?, successful_tasks = ?, failed_tasks = ?, avg_time = ?, updated_at = CURRENT_TIMESTAMP
+                WHERE id = 1
+            ''', (total, successful, failed, avg))
+            conn.commit()
+        conn.close()
     except Exception as e:
-        logger.error(f"Error updating stats: {e}")
+        logger.error(f"❌ Error updating stats: {e}")
 
-async def cleanup_old_results(days=1):
+def cleanup_old_results(days=1):
     """Delete results older than specified days"""
     try:
-        async with aiosqlite.connect(DB_PATH) as db:
-            await db.execute("DELETE FROM results WHERE created_at < datetime('now', '-{} days')".format(days))
-            deleted = db.total_changes
-            await db.commit()
-            if deleted > 0:
-                logger.info(f"Cleaned up {deleted} old results")
-            return deleted
+        conn = sqlite3.connect(DB_PATH)
+        c = conn.cursor()
+        c.execute("DELETE FROM results WHERE created_at < datetime('now', '-{} days')".format(days))
+        deleted = c.rowcount
+        conn.commit()
+        conn.close()
+        if deleted > 0:
+            logger.info(f"🧹 Cleaned up {deleted} old results")
+        return deleted
     except Exception as e:
-        logger.error(f"Error cleaning up: {e}")
+        logger.error(f"❌ Error cleaning up: {e}")
         return 0
 
 # ==================== BROWSER FINGERPRINT GENERATOR ====================
 class FingerprintGenerator:
     def __init__(self):
-        self.ua = UserAgent()
+        # Fallback user agents kung walang fake-useragent
+        self.fallback_agents = [
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.0.0 Safari/537.36',
+            'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+            'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.0.0 Safari/537.36',
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:121.0) Gecko/20100101 Firefox/121.0',
+            'Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:121.0) Gecko/20100101 Firefox/121.0'
+        ]
         self.screen_resolutions = [
             (1920, 1080), (1366, 768), (1536, 864), 
             (1440, 900), (1280, 720), (1600, 900)
         ]
-        self.timezones = ['America/New_York', 'Europe/London', 'Asia/Tokyo', 'Australia/Sydney']
-        self.languages = ['en-US,en;q=0.9', 'en-GB,en;q=0.8', 'en-CA,en;q=0.7']
+        self.timezones = ['America/New_York', 'Europe/London', 'Asia/Tokyo', 'Australia/Sydney', 'America/Los_Angeles']
+        self.languages = ['en-US,en;q=0.9', 'en-GB,en;q=0.8', 'en-CA,en;q=0.7', 'en-AU,en;q=0.6']
+        self.platforms = ['Win32', 'MacIntel', 'Linux x86_64']
         
+    def get_user_agent(self):
+        """Get random user agent"""
+        if FAKE_UA_AVAILABLE:
+            try:
+                return UA_GENERATOR.random
+            except:
+                return random.choice(self.fallback_agents)
+        return random.choice(self.fallback_agents)
+    
     def get_random_fingerprint(self):
         """Generate random browser fingerprint"""
         width, height = random.choice(self.screen_resolutions)
         return {
             'viewport': {'width': width, 'height': height},
-            'user_agent': self.ua.random,
+            'user_agent': self.get_user_agent(),
             'timezone': random.choice(self.timezones),
-            'locale': random.choice(['en-US', 'en-GB', 'en-CA']),
             'language': random.choice(self.languages),
-            'platform': random.choice(['Win32', 'MacIntel', 'Linux x86_64'])
+            'platform': random.choice(self.platforms)
         }
 
 fingerprint_gen = FingerprintGenerator()
@@ -159,58 +200,63 @@ class BrowserPool:
         self.size = size
         self.pool = asyncio.Queue()
         self.playwright = None
-        self.camoufox_instances = []
+        self.camofox_instances = []
         
     async def initialize(self):
-        """Initialize browser pool with mix of regular and camoufox browsers"""
+        """Initialize browser pool with mix of browsers"""
         try:
             self.playwright = await async_playwright().start()
+            browsers_initialized = 0
             
             for i in range(self.size):
-                browser_type = 'camoufox' if USE_CAMOFOX and i % 2 == 0 else 'playwright'
+                fingerprint = fingerprint_gen.get_random_fingerprint()
                 
-                if browser_type == 'camoufox':
-                    # Use camoufox for better fingerprinting
-                    fingerprint = fingerprint_gen.get_random_fingerprint()
-                    camoufox = await AsyncCamoufox(
-                        headless=HEADLESS,
-                        viewport=fingerprint['viewport'],
-                        humanize=True,
-                        geoip=True,
-                        timezone=fingerprint['timezone'],
-                        locale=fingerprint['locale'],
-                        args=[
-                            '--no-sandbox',
-                            '--disable-setuid-sandbox',
-                            '--disable-dev-shm-usage'
-                        ]
-                    ).start()
-                    self.camoufox_instances.append(camoufox)
-                    await self.pool.put((i+1, camoufox, 'camoufox', fingerprint))
-                    logger.info(f"Browser {i+1} (Camoufox) initialized with {fingerprint['viewport']}")
-                    
-                else:
-                    # Regular playwright browser
-                    fingerprint = fingerprint_gen.get_random_fingerprint()
-                    browser = await self.playwright.chromium.launch(
-                        headless=HEADLESS,
-                        args=[
-                            '--no-sandbox',
-                            '--disable-setuid-sandbox',
-                            '--disable-dev-shm-usage',
-                            '--disable-accelerated-2d-canvas',
-                            '--disable-gpu',
-                            f'--window-size={fingerprint["viewport"]["width"]},{fingerprint["viewport"]["height"]}'
-                        ]
-                    )
-                    await self.pool.put((i+1, browser, 'playwright', fingerprint))
-                    logger.info(f"Browser {i+1} (Playwright) initialized with {fingerprint['viewport']}")
+                # Try Camoufox for every other browser
+                if USE_CAMOFOX and i % 2 == 0:
+                    try:
+                        logger.info(f"Attempting to start Camoufox browser {i+1}...")
+                        camoufox = await AsyncCamoufox(
+                            headless=HEADLESS,
+                            viewport=fingerprint['viewport'],
+                            humanize=True,
+                            geoip=True,
+                            timezone_id=fingerprint['timezone'],
+                            locale=fingerprint['language'][:5],
+                            args=[
+                                '--no-sandbox',
+                                '--disable-setuid-sandbox',
+                                '--disable-dev-shm-usage'
+                            ]
+                        ).start()
+                        self.camofox_instances.append(camoufox)
+                        await self.pool.put((i+1, camoufox, 'camoufox', fingerprint))
+                        logger.info(f"✅ Browser {i+1} (Camoufox) initialized")
+                        browsers_initialized += 1
+                        continue
+                    except Exception as e:
+                        logger.warning(f"⚠️ Camoufox failed, falling back to regular browser: {e}")
+                
+                # Regular Playwright browser
+                browser = await self.playwright.chromium.launch(
+                    headless=HEADLESS,
+                    args=[
+                        '--no-sandbox',
+                        '--disable-setuid-sandbox',
+                        '--disable-dev-shm-usage',
+                        '--disable-accelerated-2d-canvas',
+                        '--disable-gpu',
+                        f'--window-size={fingerprint["viewport"]["width"]},{fingerprint["viewport"]["height"]}'
+                    ]
+                )
+                await self.pool.put((i+1, browser, 'playwright', fingerprint))
+                logger.info(f"✅ Browser {i+1} (Playwright) initialized")
+                browsers_initialized += 1
             
-            logger.info(f"Browser pool initialized with {self.pool.qsize()} browsers")
+            logger.info(f"✅ Browser pool initialized with {browsers_initialized} browsers")
             return True
             
         except Exception as e:
-            logger.error(f"Failed to initialize browser pool: {e}")
+            logger.error(f"❌ Failed to initialize browser pool: {e}")
             return False
     
     async def get_browser(self):
@@ -223,27 +269,27 @@ class BrowserPool:
     
     async def cleanup(self):
         """Cleanup all browsers"""
-        logger.info("Cleaning up browser pool...")
+        logger.info("🧹 Cleaning up browser pool...")
         while not self.pool.empty():
             try:
                 _, browser, btype, _ = await self.pool.get()
-                if btype == 'camoufox':
+                try:
                     await browser.close()
-                else:
-                    await browser.close()
+                except:
+                    pass
             except:
                 pass
         
         if self.playwright:
             await self.playwright.stop()
         
-        for camoufox in self.camoufox_instances:
+        for camoufox in self.camofox_instances:
             try:
                 await camoufox.close()
             except:
                 pass
         
-        logger.info("Browser pool cleanup complete")
+        logger.info("✅ Browser pool cleanup complete")
 
 # ==================== QUART APP SETUP ====================
 app = Quart(__name__)
@@ -252,37 +298,49 @@ browser_pool = BrowserPool(BROWSER_COUNT)
 @app.before_serving
 async def startup():
     """Startup tasks"""
-    logger.info("Starting Turnstile Solver API...")
+    logger.info("🚀 Starting Turnstile Solver API...")
+    logger.info(f"📊 Camoufox Available: {CAMOFOX_AVAILABLE}")
+    logger.info(f"📊 Fake-UA Available: {FAKE_UA_AVAILABLE}")
     
     # Initialize database
-    await init_db()
+    if not init_db():
+        logger.error("❌ Failed to initialize database")
     
     # Initialize browser pool
     success = await browser_pool.initialize()
     if not success:
-        logger.error("Failed to start browsers. Exiting...")
-        sys.exit(1)
+        logger.warning("⚠️ Browser pool initialization had issues, but continuing...")
     
     # Start periodic cleanup
     asyncio.create_task(periodic_cleanup())
     
-    logger.info("Startup complete. Ready to accept requests!")
+    logger.info("✅ Startup complete. Ready to accept requests!")
 
 async def periodic_cleanup():
     """Run cleanup every hour"""
     while True:
         await asyncio.sleep(3600)  # 1 hour
-        await cleanup_old_results(1)
+        cleanup_old_results(1)
 
 # ==================== TURNSTILE SOLVING LOGIC ====================
-async def solve_turnstile(task_id, url, sitekey, action=None, cdata=None):
-    """Main solving function with multiple strategies"""
-    index, browser, browser_type, fingerprint = await browser_pool.get_browser()
+async def solve_turnstile(task_id, url, sitekey):
+    """Main solving function"""
+    try:
+        index, browser, browser_type, fingerprint = await browser_pool.get_browser()
+    except Exception as e:
+        logger.error(f"❌ Failed to get browser from pool: {e}")
+        save_result(task_id, {
+            "status": "failed",
+            "error": "No browsers available",
+            "elapsed": 0
+        })
+        return
+    
     start_time = time.time()
     context = None
     
     try:
-        logger.info(f"Browser {index} ({browser_type}): Starting task {task_id} for {url}")
+        logger.info(f"🌐 Browser {index} ({browser_type}): Starting task {task_id} for {url}")
         
         # Create context with fingerprint
         if browser_type == 'camoufox':
@@ -290,30 +348,20 @@ async def solve_turnstile(task_id, url, sitekey, action=None, cdata=None):
             context = browser
             page = await context.new_page()
         else:
-            # Create context for playwright
             context = await browser.new_context(
                 viewport=fingerprint['viewport'],
                 user_agent=fingerprint['user_agent'],
-                locale=fingerprint['locale'],
+                locale=fingerprint['language'][:5],
                 timezone_id=fingerprint['timezone']
             )
             
             # Add anti-detection scripts
             await context.add_init_script("""
-                // Override navigator properties
                 Object.defineProperty(navigator, 'webdriver', {get: () => undefined});
                 Object.defineProperty(navigator, 'plugins', {get: () => [1,2,3,4,5]});
                 Object.defineProperty(navigator, 'languages', {get: () => ['en-US', 'en']});
                 
-                // Override permissions
-                const originalQuery = window.navigator.permissions.query;
-                window.navigator.permissions.query = (parameters) => (
-                    parameters.name === 'notifications' ?
-                        Promise.resolve({state: Notification.permission}) :
-                        originalQuery(parameters)
-                );
-                
-                // WebGL fingerprint
+                // WebGL fingerprint spoofing
                 const getParameter = WebGLRenderingContext.prototype.getParameter;
                 WebGLRenderingContext.prototype.getParameter = function(parameter) {
                     if (parameter === 37445) {
@@ -331,7 +379,7 @@ async def solve_turnstile(task_id, url, sitekey, action=None, cdata=None):
         # Navigate to URL
         logger.info(f"Browser {index}: Loading {url}")
         await page.goto(url, wait_until='domcontentloaded', timeout=30000)
-        await asyncio.sleep(random.uniform(2, 4))
+        await asyncio.sleep(3)
         
         # Multiple strategies to trigger Turnstile
         turnstile_triggered = False
@@ -348,30 +396,12 @@ async def solve_turnstile(task_id, url, sitekey, action=None, cdata=None):
             try:
                 iframe = page.locator(selector).first
                 if await iframe.count() > 0:
-                    logger.info(f"Browser {index}: Found Turnstile iframe with {selector}")
-                    
-                    # Try to click on iframe
+                    logger.info(f"Browser {index}: Found Turnstile iframe")
                     await iframe.click(timeout=5000)
-                    await asyncio.sleep(random.uniform(1, 2))
-                    
-                    # Try to get frame and click checkbox
-                    try:
-                        frame_element = await iframe.element_handle()
-                        frame = await frame_element.content_frame()
-                        if frame:
-                            checkbox = frame.locator('input[type="checkbox"]').first
-                            if await checkbox.count() > 0:
-                                await checkbox.click(timeout=3000)
-                                await asyncio.sleep(random.uniform(1, 2))
-                                turnstile_triggered = True
-                                break
-                    except Exception as e:
-                        logger.debug(f"Iframe checkbox click error: {e}")
-                    
+                    await asyncio.sleep(2)
                     turnstile_triggered = True
                     break
-            except Exception as e:
-                logger.debug(f"Iframe selector {selector} error: {e}")
+            except:
                 continue
         
         # Strategy 2: Look for direct widget
@@ -387,41 +417,25 @@ async def solve_turnstile(task_id, url, sitekey, action=None, cdata=None):
                 try:
                     widget = page.locator(selector).first
                     if await widget.count() > 0:
-                        logger.info(f"Browser {index}: Found Turnstile widget with {selector}")
+                        logger.info(f"Browser {index}: Found Turnstile widget")
                         await widget.click(timeout=5000)
-                        await asyncio.sleep(random.uniform(1, 2))
+                        await asyncio.sleep(2)
                         turnstile_triggered = True
                         break
-                except Exception as e:
-                    logger.debug(f"Widget selector {selector} error: {e}")
+                except:
                     continue
-        
-        # Strategy 3: Try to find and click any Turnstile-related element
-        if not turnstile_triggered:
-            try:
-                # Try to find by text
-                text_elements = await page.locator('text="Verify"').all()
-                if text_elements:
-                    await text_elements[0].click(timeout=3000)
-                    await asyncio.sleep(random.uniform(1, 2))
-                    turnstile_triggered = True
-            except:
-                pass
         
         # Wait for token with exponential backoff
         token = None
-        max_attempts = 40
-        base_wait = 1.0
-        
-        for attempt in range(max_attempts):
+        for attempt in range(30):
             try:
                 # Check for token in hidden input
                 token_input = page.locator('input[name="cf-turnstile-response"]').first
                 if await token_input.count() > 0:
                     token = await token_input.input_value(timeout=500)
-                    if token and len(token) > 20:  # Valid token length
+                    if token and len(token) > 20:
                         elapsed = round(time.time() - start_time, 2)
-                        logger.info(f"Browser {index}: Token found after {elapsed}s")
+                        logger.info(f"Browser {index}: ✅ Token found after {elapsed}s")
                         break
                 
                 # Check via JavaScript
@@ -436,7 +450,7 @@ async def solve_turnstile(task_id, url, sitekey, action=None, cdata=None):
                 """)
                 if token:
                     elapsed = round(time.time() - start_time, 2)
-                    logger.info(f"Browser {index}: Token found via JS after {elapsed}s")
+                    logger.info(f"Browser {index}: ✅ Token found via JS after {elapsed}s")
                     break
                 
                 # Click again every few attempts
@@ -448,9 +462,7 @@ async def solve_turnstile(task_id, url, sitekey, action=None, cdata=None):
                     except:
                         pass
                 
-                # Exponential backoff
-                wait_time = base_wait * (1 + attempt * 0.2)
-                await asyncio.sleep(min(wait_time, 3.0))
+                await asyncio.sleep(1)
                 
             except Exception as e:
                 logger.debug(f"Attempt {attempt}: {e}")
@@ -459,46 +471,45 @@ async def solve_turnstile(task_id, url, sitekey, action=None, cdata=None):
         elapsed = round(time.time() - start_time, 2)
         
         if token:
-            # Get cookies for complete solution
+            # Get cookies
             cookies = await context.cookies()
-            cookie_dict = {c['name']: c['value'] for c in cookies if c['name'] in ['_abck', 'bm_sz', 'cf_clearance']}
+            cookie_dict = {c['name']: c['value'] for c in cookies if c['name'] in ['cf_clearance', '__cf_bm']}
             
             result = {
                 "status": "success",
                 "token": token,
                 "elapsed": elapsed,
                 "cookies": cookie_dict,
-                "browser": browser_type,
-                "fingerprint": fingerprint
+                "browser": browser_type
             }
-            await save_result(task_id, result)
-            await update_stats(True, elapsed)
-            logger.info(f"Browser {index}: Task {task_id} completed in {elapsed}s")
+            save_result(task_id, result)
+            update_stats(True, elapsed)
+            logger.info(f"Browser {index}: ✅ Task {task_id} completed in {elapsed}s")
         else:
             result = {
                 "status": "failed",
-                "error": "No token received after maximum attempts",
+                "error": "No token received",
                 "elapsed": elapsed,
                 "browser": browser_type
             }
-            await save_result(task_id, result)
-            await update_stats(False, elapsed)
-            logger.warning(f"Browser {index}: Task {task_id} failed after {elapsed}s")
+            save_result(task_id, result)
+            update_stats(False, elapsed)
+            logger.warning(f"Browser {index}: ❌ Task {task_id} failed after {elapsed}s")
         
     except Exception as e:
         elapsed = round(time.time() - start_time, 2)
-        logger.error(f"Browser {index}: Error: {str(e)}")
+        logger.error(f"Browser {index}: ❌ Error: {str(e)}")
         result = {
             "status": "failed",
             "error": str(e),
             "elapsed": elapsed,
             "browser": browser_type
         }
-        await save_result(task_id, result)
-        await update_stats(False, elapsed)
+        save_result(task_id, result)
+        update_stats(False, elapsed)
     
     finally:
-        # Clean up context
+        # Clean up context for playwright browsers only
         if context and browser_type != 'camoufox':
             try:
                 await context.close()
@@ -514,8 +525,6 @@ async def create_task():
     """Create a new Turnstile solving task"""
     url = request.args.get('url')
     sitekey = request.args.get('sitekey')
-    action = request.args.get('action', '')
-    cdata = request.args.get('cdata', '')
     
     if not url or not sitekey:
         return jsonify({
@@ -526,7 +535,7 @@ async def create_task():
     task_id = str(uuid.uuid4())
     
     # Save initial status
-    await save_result(task_id, {
+    save_result(task_id, {
         "status": "processing",
         "created": time.time(),
         "url": url,
@@ -534,7 +543,7 @@ async def create_task():
     })
     
     # Start solving in background
-    asyncio.create_task(solve_turnstile(task_id, url, sitekey, action, cdata))
+    asyncio.create_task(solve_turnstile(task_id, url, sitekey))
     
     return jsonify({
         "taskId": task_id,
@@ -549,7 +558,7 @@ async def get_task_result():
     if not task_id:
         return jsonify({"error": "Missing task ID"}), 400
     
-    result = await load_result(task_id)
+    result = load_result(task_id)
     
     if not result:
         return jsonify({"error": "Task not found"}), 404
@@ -581,36 +590,50 @@ async def get_task_result():
 async def get_stats():
     """Get solver statistics"""
     try:
-        async with aiosqlite.connect(DB_PATH) as db:
-            async with db.execute("SELECT total_tasks, successful_tasks, failed_tasks, avg_time FROM stats WHERE id = 1") as cursor:
-                row = await cursor.fetchone()
-                if row:
-                    return jsonify({
-                        "total": row[0],
-                        "successful": row[1],
-                        "failed": row[2],
-                        "avg_time": row[3],
-                        "success_rate": round((row[1]/row[0]*100) if row[0] > 0 else 0, 2)
-                    })
+        conn = sqlite3.connect(DB_PATH)
+        c = conn.cursor()
+        c.execute("SELECT total_tasks, successful_tasks, failed_tasks, avg_time FROM stats WHERE id = 1")
+        row = c.fetchone()
+        conn.close()
+        if row:
+            success_rate = (row[1]/row[0]*100) if row[0] > 0 else 0
+            return jsonify({
+                "total": row[0],
+                "successful": row[1],
+                "failed": row[2],
+                "avg_time": round(row[3], 2),
+                "success_rate": round(success_rate, 2),
+                "camoufox_available": CAMOFOX_AVAILABLE
+            })
     except Exception as e:
         logger.error(f"Error getting stats: {e}")
     
-    return jsonify({"total": 0, "successful": 0, "failed": 0, "avg_time": 0, "success_rate": 0})
+    return jsonify({
+        "total": 0,
+        "successful": 0,
+        "failed": 0,
+        "avg_time": 0,
+        "success_rate": 0,
+        "camoufox_available": CAMOFOX_AVAILABLE
+    })
 
 @app.route('/', methods=['GET'])
-@app.route('/index.html', methods=['GET'])
 async def index():
     """Homepage with API documentation"""
     # Get quick stats
-    stats = {}
+    stats = {"total": 0, "successful": 0}
     try:
-        async with aiosqlite.connect(DB_PATH) as db:
-            async with db.execute("SELECT total_tasks, successful_tasks FROM stats WHERE id = 1") as cursor:
-                row = await cursor.fetchone()
-                if row:
-                    stats = {"total": row[0], "successful": row[1]}
+        conn = sqlite3.connect(DB_PATH)
+        c = conn.cursor()
+        c.execute("SELECT total_tasks, successful_tasks FROM stats WHERE id = 1")
+        row = c.fetchone()
+        conn.close()
+        if row:
+            stats = {"total": row[0], "successful": row[1]}
     except:
-        stats = {"total": 0, "successful": 0}
+        pass
+    
+    camoufox_status = "✅ Available" if CAMOFOX_AVAILABLE else "❌ Not Available"
     
     return f"""
     <!DOCTYPE html>
@@ -629,7 +652,7 @@ async def index():
                 background: linear-gradient(135deg, #141e30 0%, #243b55 100%);
                 font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
                 min-height: 100vh;
-                padding: 30px 20px;
+                padding: 20px;
                 color: #fff;
             }}
             .container {{
@@ -638,82 +661,57 @@ async def index():
             }}
             .header {{
                 text-align: center;
-                margin-bottom: 40px;
+                margin-bottom: 30px;
             }}
             .header h1 {{
-                font-size: 3em;
+                font-size: 2.5em;
                 margin-bottom: 10px;
                 background: linear-gradient(45deg, #00ff87, #60efff);
                 -webkit-background-clip: text;
                 -webkit-text-fill-color: transparent;
             }}
-            .header p {{
+            .status-bar {{
+                background: rgba(255,255,255,0.1);
+                padding: 15px;
+                border-radius: 10px;
+                margin-bottom: 30px;
+                display: flex;
+                justify-content: space-around;
+                flex-wrap: wrap;
+            }}
+            .status-item {{
+                text-align: center;
+                padding: 10px;
+            }}
+            .status-label {{
+                font-size: 0.9em;
+                opacity: 0.8;
+                margin-bottom: 5px;
+            }}
+            .status-value {{
                 font-size: 1.2em;
-                opacity: 0.9;
+                font-weight: bold;
             }}
             .stats-grid {{
                 display: grid;
                 grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
                 gap: 20px;
-                margin-bottom: 40px;
+                margin-bottom: 30px;
             }}
             .stat-card {{
                 background: rgba(255,255,255,0.1);
                 backdrop-filter: blur(10px);
-                border-radius: 15px;
-                padding: 25px;
+                border-radius: 10px;
+                padding: 20px;
                 text-align: center;
-                border: 1px solid rgba(255,255,255,0.2);
             }}
             .stat-value {{
-                font-size: 2.5em;
+                font-size: 2em;
                 font-weight: bold;
-                margin-bottom: 5px;
                 color: #00ff87;
-            }}
-            .stat-label {{
-                font-size: 0.9em;
-                opacity: 0.8;
-            }}
-            .features {{
-                display: grid;
-                grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
-                gap: 20px;
-                margin-bottom: 40px;
-            }}
-            .feature {{
-                background: rgba(255,255,255,0.05);
-                border-radius: 15px;
-                padding: 25px;
-                border: 1px solid rgba(255,255,255,0.1);
-            }}
-            .feature h3 {{
-                color: #60efff;
-                margin-bottom: 15px;
-            }}
-            .feature ul {{
-                list-style-type: none;
-                padding: 0;
-            }}
-            .feature li {{
-                margin: 10px 0;
-                padding-left: 20px;
-                position: relative;
-            }}
-            .feature li:before {{
-                content: "✓";
-                color: #00ff87;
-                position: absolute;
-                left: 0;
-            }}
-            .endpoints {{
-                background: rgba(0,0,0,0.3);
-                border-radius: 15px;
-                padding: 30px;
-                margin-bottom: 40px;
             }}
             .endpoint {{
-                background: rgba(255,255,255,0.05);
+                background: rgba(0,0,0,0.3);
                 border-radius: 10px;
                 padding: 20px;
                 margin: 15px 0;
@@ -722,149 +720,89 @@ async def index():
                 display: inline-block;
                 padding: 5px 10px;
                 border-radius: 5px;
-                font-weight: bold;
-                margin-right: 10px;
-            }}
-            .method.get {{
                 background: #61affe;
                 color: #fff;
+                font-weight: bold;
+                margin-right: 10px;
             }}
             .url {{
                 font-family: monospace;
                 font-size: 1.1em;
             }}
-            .description {{
-                margin-top: 10px;
-                color: #ccc;
-            }}
             .code {{
                 background: #1e1e1e;
                 color: #00ff00;
-                padding: 15px;
-                border-radius: 8px;
-                font-family: 'Courier New', monospace;
+                padding: 10px;
+                border-radius: 5px;
+                font-family: monospace;
                 margin: 10px 0;
                 overflow-x: auto;
             }}
-            .badge {{
-                display: inline-block;
-                padding: 3px 8px;
-                border-radius: 5px;
-                font-size: 0.8em;
-                margin-left: 10px;
-                background: rgba(255,255,255,0.2);
-            }}
-            .badge.camoufox {{
-                background: #ff6b6b;
-            }}
-            .badge.playwright {{
-                background: #4ecdc4;
-            }}
-            footer {{
-                text-align: center;
-                margin-top: 40px;
-                padding: 20px;
-                border-top: 1px solid rgba(255,255,255,0.1);
-                opacity: 0.7;
-            }}
+            .success {{ color: #00ff87; }}
+            .warning {{ color: #ffd700; }}
+            .error {{ color: #ff6b6b; }}
         </style>
     </head>
     <body>
         <div class="container">
             <div class="header">
                 <h1>🚀 Turnstile Solver API</h1>
-                <p>Full Version with Camoufox & Multiple Fingerprints</p>
+                <p>Full Version with All Dependencies</p>
+            </div>
+            
+            <div class="status-bar">
+                <div class="status-item">
+                    <div class="status-label">Camoufox</div>
+                    <div class="status-value { 'success' if CAMOFOX_AVAILABLE else 'warning' }">{camoufox_status}</div>
+                </div>
+                <div class="status-item">
+                    <div class="status-label">Fake-UA</div>
+                    <div class="status-value {'success' if FAKE_UA_AVAILABLE else 'warning'}">{'✅ Available' if FAKE_UA_AVAILABLE else '⚠️ Fallback'}</div>
+                </div>
+                <div class="status-item">
+                    <div class="status-label">Browsers</div>
+                    <div class="status-value success">{BROWSER_COUNT} Active</div>
+                </div>
             </div>
             
             <div class="stats-grid">
                 <div class="stat-card">
-                    <div class="stat-value">{stats.get('total', 0)}</div>
-                    <div class="stat-label">Total Tasks</div>
+                    <div class="stat-value">{stats['total']}</div>
+                    <div>Total Tasks</div>
                 </div>
                 <div class="stat-card">
-                    <div class="stat-value">{stats.get('successful', 0)}</div>
-                    <div class="stat-label">Successful</div>
+                    <div class="stat-value">{stats['successful']}</div>
+                    <div>Successful</div>
                 </div>
                 <div class="stat-card">
                     <div class="stat-value">{BROWSER_COUNT}</div>
-                    <div class="stat-label">Active Browsers</div>
-                </div>
-                <div class="stat-card">
-                    <div class="stat-value">{'Camoufox' if USE_CAMOFOX else 'Playwright'}</div>
-                    <div class="stat-label">Primary Browser</div>
+                    <div>Browser Pool</div>
                 </div>
             </div>
             
-            <div class="features">
-                <div class="feature">
-                    <h3>🎯 Browser Fingerprints</h3>
-                    <ul>
-                        <li>Random viewport sizes</li>
-                        <li>Dynamic user agents</li>
-                        <li>Timezone spoofing</li>
-                        <li>Language preferences</li>
-                        <li>Platform variations</li>
-                    </ul>
-                </div>
-                
-                <div class="feature">
-                    <h3>🛡️ Anti-Detection</h3>
-                    <ul>
-                        <li>WebGL fingerprint spoofing</li>
-                        <li>Canvas noise injection</li>
-                        <li>Permission overrides</li>
-                        <li>Plugin enumeration</li>
-                        <li>Navigator property masking</li>
-                    </ul>
-                </div>
-                
-                <div class="feature">
-                    <h3>⚡ Solving Strategies</h3>
-                    <ul>
-                        <li>Iframe detection & clicking</li>
-                        <li>Direct widget interaction</li>
-                        <li>Text-based verification</li>
-                        <li>Exponential backoff</li>
-                        <li>Cookie extraction</li>
-                    </ul>
-                </div>
+            <h2>📡 API Endpoints</h2>
+            
+            <div class="endpoint">
+                <span class="method">GET</span>
+                <span class="url">/turnstile?url=URL&sitekey=SITEKEY</span>
+                <div class="code">curl "https://antraxph-2.onrender.com/turnstile?url=https://example.com&sitekey=0x4AAAAAAAJpP4jRzOq7qLZx"</div>
+                <div>Response: {{"taskId": "uuid", "status": "accepted"}}</div>
             </div>
             
-            <div class="endpoints">
-                <h2 style="margin-bottom: 20px;">📡 API Endpoints</h2>
-                
-                <div class="endpoint">
-                    <span class="method get">GET</span>
-                    <span class="url">/turnstile</span>
-                    <span class="badge camoufox">Camoufox</span>
-                    <span class="badge playwright">Playwright</span>
-                    <div class="description">Submit a new Turnstile solving task</div>
-                    <div class="code">curl "https://antraxph-2.onrender.com/turnstile?url=https://example.com&sitekey=0x4AAAAAAAJpP4jRzOq7qLZx"</div>
-                    <div class="code">Response: {{"taskId": "uuid", "status": "accepted"}}</div>
-                </div>
-                
-                <div class="endpoint">
-                    <span class="method get">GET</span>
-                    <span class="url">/result?id=&#123;taskId&#125;</span>
-                    <div class="description">Get the result of a submitted task</div>
-                    <div class="code">curl "https://antraxph-2.onrender.com/result?id=550e8400-e29b-41d4-a716-446655440000"</div>
-                    <div class="code">Processing: {{"status": "processing"}}</div>
-                    <div class="code">Success: {{"status": "success", "token": "0x4AAAAAAA...", "elapsed": 12.34}}</div>
-                </div>
-                
-                <div class="endpoint">
-                    <span class="method get">GET</span>
-                    <span class="url">/stats</span>
-                    <div class="description">Get solver statistics</div>
-                    <div class="code">curl "https://antraxph-2.onrender.com/stats"</div>
-                    <div class="code">Response: {{"total": 100, "successful": 85, "failed": 15, "avg_time": 8.5, "success_rate": 85}}</div>
-                </div>
+            <div class="endpoint">
+                <span class="method">GET</span>
+                <span class="url">/result?id=TASK_ID</span>
+                <div class="code">curl "https://antraxph-2.onrender.com/result?id=550e8400-e29b-41d4-a716-446655440000"</div>
+                <div>Processing: {{"status": "processing"}}</div>
+                <div>Success: {{"status": "success", "token": "0x4AAAAAAA..."}}</div>
             </div>
             
-            <footer>
-                <p>Full Version with Camoufox • {BROOKER_COUNT} Browsers Active • SQLite Database • Auto Cleanup</p>
-                <p style="margin-top: 10px; font-size: 0.9em;">Render Free Tier - May spin down after 15 mins inactivity</p>
-            </footer>
+            <div class="endpoint">
+                <span class="method">GET</span>
+                <span class="url">/stats</span>
+                <div class="code">curl "https://antraxph-2.onrender.com/stats"</div>
+                <div>Response: {{"total": 100, "successful": 85, "success_rate": 85}}</div>
+            </div>
         </div>
     </body>
     </html>
@@ -875,8 +813,9 @@ async def health():
     """Health check endpoint"""
     return jsonify({
         "status": "healthy",
-        "browsers": browser_pool.pool.qsize(),
-        "camoufox_enabled": USE_CAMOFOX,
+        "browsers": browser_pool.pool.qsize() if browser_pool.pool else 0,
+        "camoufox": CAMOFOX_AVAILABLE,
+        "fake_ua": FAKE_UA_AVAILABLE,
         "timestamp": time.time()
     })
 
