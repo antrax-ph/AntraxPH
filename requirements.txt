@@ -1,3 +1,3 @@
 quart
 hypercorn
-playwright
+playwright==1.40.0
