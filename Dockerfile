@@ -12,7 +12,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir --upgrade pip && \
     pip install --no-cache-dir --prefer-binary -r requirements.txt
 
-# Install browsers
+# Fix: chromeium -> chromium
 RUN playwright install chromium
 RUN playwright install firefox
 RUN playwright install webkit
