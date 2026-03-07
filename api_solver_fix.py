@@ -106,20 +106,18 @@ class TurnstileAPIServer:
         self.console.clear()
         
         combined_text = Text()
-        combined_text.append("\n📢 Channel: ", style="bold white")
-        combined_text.append("https://t.me/D3_vin", style="cyan")
-        combined_text.append("\n💬 Chat: ", style="bold white")
-        combined_text.append("https://t.me/D3vin_chat", style="cyan")
-        combined_text.append("\n📁 GitHub: ", style="bold white")
-        combined_text.append("https://github.com/D3-vin", style="cyan")
-        combined_text.append("\n📁 Version: ", style="bold white")
+        combined_text.append("\n Channel: ", style="bold white")
+        combined_text.append("https://t.me/antraxchannel", style="cyan")
+        combined_text.append("\n Chat: ", style="bold white")
+        combined_text.append("https://t.me/ToJidc", style="cyan")
+        combined_text.append("\n Version: ", style="bold white")
         combined_text.append("1.2a", style="green")
         combined_text.append("\n")
 
         info_panel = Panel(
             Align.left(combined_text),
             title="[bold blue]Turnstile Solver[/bold blue]",
-            subtitle="[bold magenta]Dev by D3vin[/bold magenta]",
+            subtitle="[bold magenta]Dev by Antrax[/bold magenta]",
             box=box.ROUNDED,
             border_style="bright_blue",
             padding=(0, 1),
@@ -954,21 +952,21 @@ class TurnstileAPIServer:
 
 
                     <div class="bg-gray-700 p-4 rounded-lg mb-6">
-                        <p class="text-gray-200 font-semibold mb-3">📢 Connect with Us</p>
+                        <p class="text-gray-200 font-semibold mb-3"> Connect with Us</p>
                         <div class="space-y-2 text-sm">
                             <p class="text-gray-300">
-                                📢 <strong>Channel:</strong> 
-                                <a href="https://t.me/D3_vin" class="text-red-300 hover:underline">https://t.me/D3_vin</a> 
+                                 <strong>Channel:</strong> 
+                                <a href="https://t.me/antraxchannel" class="text-red-300 hover:underline">https://t.me/antraxchannel</a> 
                                 - Latest updates and releases
                             </p>
                             <p class="text-gray-300">
-                                💬 <strong>Chat:</strong> 
-                                <a href="https://t.me/D3vin_chat" class="text-red-300 hover:underline">https://t.me/D3vin_chat</a> 
+                                 <strong>Chat:</strong> 
+                                <a href="https://t.me/ToJidc" class="text-red-300 hover:underline">https://t.me/ToJidc</a> 
                                 - Community support and discussions
                             </p>
                             <p class="text-gray-300">
-                                📁 <strong>GitHub:</strong> 
-                                <a href="https://github.com/D3-vin" class="text-red-300 hover:underline">https://github.com/D3-vin</a> 
+                                 <strong>GitHub:</strong> 
+                                <a href="https://github.com/AntraxPH" class="text-red-300 hover:underline">https://github.com/AntraxPH</a> 
                                 - Source code and development
                             </p>
                         </div>
