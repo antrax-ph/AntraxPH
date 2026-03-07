@@ -1,16 +1,16 @@
+# Use an image with Python 3.11 and Playwright pre-installed
 FROM mcr.microsoft.com/playwright/python:v1.40.0-focal
 
-# Install Python 3.11 (simplified)
-RUN apt-get update && apt-get install -y software-properties-common curl && \
-    add-apt-repository ppa:deadsnakes/ppa -y && \
-    apt-get update && apt-get install -y python3.11 python3.11-distutils python3.11-dev && \
-    curl -sS https://bootstrap.pypa.io/get-pip.py | python3.11
-
+# No need to install Python, it's already 3.11 in this image
 WORKDIR /app
 
+# Copy and install Python dependencies
 COPY requirements.txt .
-RUN pip3.11 install --upgrade pip && pip3.11 install -r requirements.txt
+RUN pip install --no-cache-dir --upgrade pip && \
+    pip install --no-cache-dir -r requirements.txt
 
+# Copy the rest of the application
 COPY . .
 
+# Command to run the application
 CMD hypercorn --bind 0.0.0.0:10000 'turnstile_solver:create_app(headless=True, useragent="Mozilla/5.0", debug=False, browser_type="chromium", thread=1, proxy_support=False)'
