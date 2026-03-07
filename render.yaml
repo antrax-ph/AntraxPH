@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: turnstile-solver
+    runtime: python
+    plan: free
+    buildCommand: |
+      pip install --upgrade pip
+      pip install -r requirements.txt
+      playwright install chromium
+      playwright install-deps
+    startCommand: hypercorn --bind 0.0.0.0:10000 --workers 1 'turnstile_solver:create_app(headless=True, useragent=None, debug=False, browser_type="chromium", thread=2, proxy_support=False)'
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.0
