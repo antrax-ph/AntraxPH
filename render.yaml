@@ -11,4 +11,4 @@ services:
     startCommand: hypercorn --bind 0.0.0.0:10000 --workers 1 'turnstile_solver:create_app(headless=True, useragent=None, debug=False, browser_type="chromium", thread=2, proxy_support=False)'
     envVars:
       - key: PYTHON_VERSION
-        value: 3.11.0
+        value: 3.11.7
