@@ -2,16 +2,23 @@ FROM mcr.microsoft.com/playwright/python:v1.40.0-focal
 
 WORKDIR /app
 
+# Install system dependencies
+RUN apt-get update && apt-get install -y \
+    gcc \
+    g++ \
+    && rm -rf /var/lib/apt/lists/*
+
 COPY requirements.txt .
 RUN pip install --no-cache-dir --upgrade pip && \
     pip install --no-cache-dir -r requirements.txt
 
+# Install browsers
 RUN playwright install chromium
+RUN playwright install firefox
+RUN playwright install webkit
 
-COPY *.py ./
+COPY app.py .
 
-RUN mkdir -p /app/data
+ENV PORT=5072
 
-EXPOSE 5072
-
-CMD python api_solver_final.py --host 0.0.0.0 --port 5072 --thread 2 --debug
+CMD python app.py
